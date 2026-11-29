@@ -2,6 +2,12 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-T3 rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 2.8.2 - Read T3 thread evidence and use the available verifier
+
+Recall searches T3 threads, pages the project inventory when search coverage matters, and cites the returned link or thread ID. Reflect, Automate Me and Show Me Your Work follow truncated activity items. The overnight recipe uses a thread-bound schedule and removes it when its checks pass.
+
+Dispatch handles a project outside Git, and browser verification follows the preview tool's request scope. Babysit reconciles existing PR state after watch registration. Shipping keeps the queued-stack watcher and describes per-PR merge notifications accurately.
+
 ## 2.8.1 - The session-start hook routes only in sessions T3 Code starts
 
 The session-start hook injected its routing text into every session of a host that loads the plugin, as long as the model sheet left `session hook: on`. A Claude Code or Codex chat in a plain terminal, or in another app such as Orca, was told to dispatch through T3's `delegate_task` and to read T3's model sheet, though T3's tools were not there. That also kept t3-pstack from sitting beside another pstack port on the same machine, since both ports' routing reached every chat.

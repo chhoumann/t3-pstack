@@ -26,9 +26,9 @@ Update mode changes the rest of the flow:
 
 ### 1. Mine their history
 
-Locate this project's conversations before fanning out. They are T3 threads: `t3_thread_list` lists them newest first and `t3_thread_search` searches them, both within this thread's project. Use only that project. Don't search other projects. That crosses workspace boundaries and reads private chats from unrelated projects.
+Locate this project's conversations before fanning out. `t3_thread_list` lists them newest first. Page with `cursor: nextCursor` to cover the requested dates. `t3_thread_search` can narrow the candidates, and its results cover active threads and exclude subagents. Use only this project. That crosses workspace boundaries and reads private chats from unrelated projects.
 
-Survey recent agent conversations within that scope for recurring patterns. Run multiple parallel subagents across slices of history (e.g. last 2-4 weeks, split into 3 slices so each has enough material). Pick each subagent's reasoning level for the job, per the Subagents section of the **poteto-mode** skill. Each slice mining subagent reads, with `t3_thread_read`, the threads the parent lists for its slice, looks for the signals below, and returns a short structured list of patterns it saw with evidence pointers. Default signals worth hunting:
+Survey recent agent conversations within that scope for recurring patterns. Run multiple parallel subagents across slices of history (e.g. last 2-4 weeks, split into 3 slices so each has enough material). Pick each subagent's reasoning level for the job, per the Subagents section of the **poteto-mode** skill. Each slice mining subagent reads the thread IDs the parent lists for its slice with `t3_thread_read`, following `earlierPosition` with `beforePosition` for older messages and using `itemId` with `textOffset: nextTextOffset` for truncated messages, looks for the signals below, and returns a short structured list of patterns it saw with evidence pointers. Default signals worth hunting:
 
 - Response preferences (length, tone, format, "dumb it down" corrections)
 - Delegation habits (subagents, models, specialized workflows, parallelism)

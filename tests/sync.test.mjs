@@ -79,6 +79,33 @@ function underUmask(mask, body) {
 }
 
 describe("applySubstitutions", () => {
+  test("the overnight recipe asks for a thread-bound schedule", () => {
+    const input = "keep a decision log. /loop until done.";
+    const path = "skills/poteto-help/references/recipes.md";
+    const { text } = applySubstitutions(input, RULES.substitutions, path);
+    expect(text).toContain("schedule_task");
+    expect(text).not.toContain("/loop");
+    expect(denylistHits(path, input, RULES.denylist)).toHaveLength(1);
+    expect(denylistHits(path, "see https://example.org/loop", RULES.denylist)).toEqual([]);
+    expect(applySubstitutions(input, RULES.substitutions, "example.md").text).toBe(input);
+  });
+
+  test("dispatch distinguishes an alternate checkout from a non-Git project", () => {
+    const anchor = "its checkout, its uncommitted changes, or a process it still runs.";
+    const { text } = applySubstitutions(anchor, RULES.substitutions, "skills/poteto-mode/SKILL.md");
+    expect(text).toContain("git -C <checkout> worktree add");
+    expect(text).toContain("separate scratch directory");
+    expect(applySubstitutions(anchor, RULES.substitutions, "example.md").text).toBe(anchor);
+  });
+
+  test("browser verification respects the preview tool's request scope", () => {
+    const anchor = '- Shipping UI / IDE / CLI → `control-ui` or `control-cli` from `cursor-team-kit`.';
+    const { text } = applySubstitutions(anchor, RULES.substitutions, "skills/poteto-mode/SKILL.md");
+    expect(text).toContain("when the current request asks for browser work");
+    expect(text).toContain("device_*");
+    expect(text).toContain("real output");
+  });
+
   test("rewrites Cursor primitives and counts per rule", () => {
     const { text, counts } = applySubstitutions("Spawn it with `Task` and `run_in_background: true`.", RULES.substitutions);
     expect(text).toBe('Spawn it with `delegate_task` and `mode: "async"`.');
@@ -123,7 +150,7 @@ describe("applySubstitutions", () => {
     [
       "skills/reflect/SKILL.md",
       "Read the whole transcript.",
-      "Read this thread's whole transcript with `t3_thread_read` (`view: \"activity\"`, from its start with `afterPosition: -1`, then each `nextPosition`), with the thread ID that `t3_thread_configure` returns when called with no `threadId`.",
+      "Read this thread's whole transcript with `t3_thread_read` (`view: \"activity\"`, from its start with `afterPosition: -1`, then each `nextPosition`), with the thread ID that `t3_thread_configure` returns when called with no `threadId`. For a truncated item, continue with its `itemId` and `textOffset: nextTextOffset` until the full text is read.",
     ],
     [
       "skills/recall/SKILL.md",
@@ -191,6 +218,12 @@ describe("applySubstitutions", () => {
     expect(denylistHits(rel, text, RULES.denylist)).toEqual([]);
   });
 
+  test("the shipping watch rule leaves the same words in another playbook alone", () => {
+    const upstream = "On GitHub, watch the run with";
+    const { text } = applySubstitutions(upstream, RULES.substitutions, "skills/poteto-mode/playbooks/babysit.md");
+    expect(text).toBe(upstream);
+  });
+
   // The T3 behavior the port adds on an upstream anchor: each must survive.
   test.each([
     ["skills/poteto-mode/SKILL.md", "its checkout, its uncommitted changes, or a process it still runs.", ["**Dispatch on T3.**", "dispatch ledger", "`BLOCKED: independent review`", "`clientRequestId`", "you are a leaf", "`isolation: \"worktree\"`", "`Unable to resolve the parent checkout commit`", "after the worker.md pointer"]],
@@ -198,9 +231,9 @@ describe("applySubstitutions", () => {
     ["skills/poteto-mode/worker.md", "- If you start an agent, the first line of its kickoff is `Read <path>/worker.md before anything else.`, with `<path>` the absolute path of the folder that holds this file.", ["${CODEX_HOME:-~/.codex}/plugins/", "${T3CODE_HOME:-~/.t3}/userdata/providers/antigravity/*/config/plugins/", "${KIRO_HOME:-~/.kiro}/t3-pstack/", "you are a leaf", "Never call `watch_pull_request`"]],
     ["agents/poteto-agent.md", "With no path, before any other work, search `~/.cursor/plugins/` for a file whose path ends in `skills/poteto-mode/SKILL.md`. If more than one file matches, use the copy whose `.cursor-plugin/plugin.json` has the highest `version`.", ["`${CODEX_HOME:-~/.codex}/plugins/` on Codex", "`${T3CODE_HOME:-~/.t3}/userdata/providers/antigravity/*/config/plugins/t3-pstack/` on Antigravity", "`${KIRO_HOME:-~/.kiro}/t3-pstack/` on Kiro"]],
     ["skills/arena/SKILL.md", "Give each candidate its own output location (a git worktree where possible, otherwise `/tmp/arena-<slug>/candidate-<n>/`), per the **separate-before-serializing-shared-state** principle skill.", ["`isolation: \"worktree\"`"]],
-    ["skills/poteto-mode/playbooks/babysit.md", "On GitHub, status comes from the mode's watcher at `scripts/watch-pr/watch-pr`.", ["<plugin root>/skills/poteto-mode/scripts/watch-pr/watch-pr", "`drive` waits on it instead of looping", "run the watcher once with the `check`-mode flags", "If only review settling is left", "A delegated child neither watches nor loops", "the watch does not wake for a state the PR already has", "without `watch_pull_request` runs `drive` as a loop", "--timeout 540", "exit 6"]],
+    ["skills/poteto-mode/playbooks/babysit.md", "On GitHub, status comes from the mode's watcher at `scripts/watch-pr/watch-pr`.", ["<plugin root>/skills/poteto-mode/scripts/watch-pr/watch-pr", "`drive` waits on it instead of looping", "run the watcher once with the `check`-mode flags", "If only review settling is left", "A delegated child neither watches nor loops", "the watch does not wake for a state the PR already has", "Keep the same watch on a wake", "without `watch_pull_request` runs `drive` as a loop", "--timeout 540", "exit 6"]],
     ["skills/poteto-mode/playbooks/shipping.md", "Merge it once its checks pass and its verdict survives.", ["When the session can call T3's `watch_pull_request`, wait for those checks on it as Babysit's `drive` does."]],
-    ["skills/poteto-mode/playbooks/shipping.md", "On GitHub, watch the run with `scripts/watch-pr/watch-pr --queued-stack` under `/loop` until it reports `COMPLETE` at the ceiling. Pass the run's PR numbers, bottom-to-top, in `--stack-prs`, and pass the same list each time you restart the watcher.", ["when a merge queue or auto-merge lands the run, or the session cannot call `watch_pull_request`", "as a loop inside the turn", "does not wake on a merge"]],
+    ["skills/poteto-mode/playbooks/shipping.md", "On GitHub, watch the run with `scripts/watch-pr/watch-pr --queued-stack` under `/loop` until it reports `COMPLETE` at the ceiling. Pass the run's PR numbers, bottom-to-top, in `--stack-prs`, and pass the same list each time you restart the watcher.", ["when a merge queue or auto-merge lands the run, or the session cannot call `watch_pull_request`", "as a loop inside the turn", "A per-PR watch can wake on a merge or close"]],
     ["skills/poteto-mode/playbooks/autopilot-full.md", "Each owner is a Cursor cloud agent that builds, opens its PR", ["`delegate_task` child", "`isolation: \"worktree\"`", "t3_thread_send"]],
     ["skills/no-comments/SKILL.md", '1. Spawn `Task` with `subagent_type: "comment-sicko"`. Pass the scope.', ["<plugin root>/agents/comment-sicko.md", "no worktree"]],
   ])("%s keeps its T3 insert", (rel, upstream, needles) => {
