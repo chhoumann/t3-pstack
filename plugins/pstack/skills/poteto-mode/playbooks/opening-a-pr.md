@@ -9,3 +9,5 @@ Title: `type(scope): subject`, naming a real symbol when one carries the change.
 Stack follow-ups by base branch. Open PRs ready, through the run's PR tool with `draft: false`. Without one, use `gh pr create` without `--draft`, or `origin pr create --status open` when Origin's CLI resolves the repository. Opening a PR does not start a babysit.
 
 **Staging repositories (MEOS override):** If the repository uses a staging branch (per `~/.claude/skills/stage/references/staging-repos.md` or `Route: staging` in the launch message), follow the `stage` skill: open the Staging PR targeting `staging`, never target `main` directly, and merge into `staging` for staging verification before any promotion. Never add AI disclaimers or `Co-Authored-By` footers to commits, PRs, or comments.
+
+**Workflow files (MEOS override):** In a Factory Job, a change to a file under `.github/workflows/` needs the Owner's yes for the exact commit before the push, as `meos-factory` step 3 says.

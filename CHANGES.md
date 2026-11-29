@@ -2,6 +2,15 @@
 
 This file is the release changelog, with one `## <version> - <title>` entry per release, newest first. The Cursor-to-T3 rewrite rules live in [`tools/substitutions.json`](tools/substitutions.json), and the [sync boundary](CONTRIBUTING.md#the-sync-boundary) in `CONTRIBUTING.md` defines how a change to upstream's skill content is declared.
 
+## 2.6.2-meos.12 - Only a check about the change stops a Factory Gate
+
+- `meos-factory` Gate: only a check about the change, at the head, makes the Gate `not-confident`. A step after production that the Release can safely come before, the Google sign-in smoke step on a change that cannot affect sign-in, the model that ran, and a failure that also fails on the base never do. They stay out of the Gate command. A workflow change that the Owner's yes does not cover, an unverified production migration and every hold in promote's **Needs a person** list still make the Gate `not-confident`.
+- `meos-factory` Workflow files: a change to a file under `.github/workflows/` needs the Owner's yes for the exact commit before the push, because a workflow can run before the Gate.
+- `meos-factory` Blocked issue: the Job reads the issue's open blockers before it claims the issue. A blocked Job asks nothing. It ends as Failed with the blocker numbers, so the Owner's Retry works after the blockers close, and the issue keeps `ready`.
+- `meos-factory` No change needed: a shipped issue, a duplicate, a fix on `staging` and a tracker each end the Job with no question.
+- `meos-factory` Verifier: a finished run stays valid across a moved `staging` head by the Verifier's head rule. The Job asks the Owner nothing about a moved head.
+- `poteto-mode` shipping playbook: in a Factory Job, the `meos-factory` Gate rule decides, not the verdict label.
+
 ## 2.6.2-meos.11 - A human-only marker does not stop a Factory Job
 
 - `meos-factory`: a human-only marker on the issue (a `[Human]` title, or `Human-only` or `must not act on this issue` in the body) asks for the Owner's review. The Owner's `ready` label means that review is done, so the Job builds the issue. A step that needs a person goes in the Gatekeeper's `--check` or in a `meos job ask` blocker.
