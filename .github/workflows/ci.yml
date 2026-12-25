@@ -28,7 +28,7 @@ jobs:
       - name: Check generated files and plugin invariants
         run: bun tools/generate.mjs --check
       - name: Tool and invariant fixture tests
-        run: bun test tests/ --timeout 30000
+        run: bun test tests/ --timeout 30000 --parallel
 
   windows-hooks:
     name: Windows session hooks
@@ -42,16 +42,37 @@ jobs:
           bun-version: "1.5.0"
       - name: Install dependencies
         run: bun install --frozen-lockfile
+      # The runner's default temp folder is on C:, which is several times slower
+      # than D:, where runner.temp is.
       - name: Test Windows session hooks
-        run: bun test --timeout 10000 tests/session-hook-windows.test.mjs
+        run: bun test --timeout 10000 --max-concurrency 8 tests/session-hook-windows.test.mjs
         env:
           PSTACK_REQUIRE_WINDOWS_HOOK: "1"
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+
+  windows-installer:
+    name: Windows installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5.0"
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
       - name: Test the installer's CLI launch
         run: bun test --timeout 30000 tests/install-cli.test.mjs
+      # Temp and npm's cache go to D:, as in the job above.
       - name: Install through Codex with core.autocrlf=true
         run: npm exec --yes --package=@openai/codex@0.178.0 -- bun test tests/install-e2e.test.mjs --test-name-pattern "Codex marketplace checkout" --timeout 300000
         env:
           T3_PSTACK_E2E: "1"
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          npm_config_cache: ${{ runner.temp }}\npm
 
   forks:
     name: Fork registry
@@ -153,8 +174,12 @@ jobs:
   # instead. The runner has no TLC and no Lean, so the statechart tests that
   # need them skip, as lean-live does without LEAN_SYSROOT.
   skill-scripts:
-    name: Skill script tests
+    name: Skill script tests (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -167,10 +192,36 @@ jobs:
           bun-version: "1.5.0"
       - name: Install dependencies
         run: bun install --frozen-lockfile
+      # cli.test.ts runs twice as long as the other files together, and node shards
+      # only whole files. So its tests are cut into six slices by the length of
+      # their names modulo 6, which puts every name in exactly one slice.
+      # A pattern that matches node's own root test, whose name is <root> or
+      # empty, selects every test, so the slices count from 1 and exclude it.
       - name: Test skill scripts
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           shopt -s failglob
-          node --disable-warning=ExperimentalWarning --test plugins/pstack/skills/*/scripts/test/*.test.ts
+          cli=plugins/pstack/skills/statechart/scripts/test/cli.test.ts
+          others=()
+          for file in plugins/pstack/skills/*/scripts/test/*.test.ts; do
+            [ "$file" = "$cli" ] || others+=("$file")
+          done
+          pids=()
+          start() {
+            node --disable-warning=ExperimentalWarning --test "$@" > "$RUNNER_TEMP/${#pids[@]}.log" 2>&1 &
+            pids+=($!)
+          }
+          start --test-shard="$SHARD/3" "${others[@]}"
+          for slice in "$SHARD" "$((SHARD + 3))"; do
+            start --test-name-pattern="/^(?!<root>\$)(.{6})*.{$slice}\$/s" "$cli"
+          done
+          failed=0
+          for i in "${!pids[@]}"; do
+            wait "${pids[$i]}" || failed=1
+            cat "$RUNNER_TEMP/$i.log"
+          done
+          exit "$failed"
 
   shellcheck:
     name: Shell scripts

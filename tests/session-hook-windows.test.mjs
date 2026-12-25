@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 
 import { hooksFile as antigravityHooksFile } from "../tools/install/antigravity.mjs";
@@ -17,7 +19,7 @@ const antigravityCommand = JSON.parse(antigravityHooksFile("win32"))["t3-pstack"
 
 // `env` is the environment T3 or another app hands the host; by default, T3's.
 // The output names the path of whichever sheet was read as `<sheet>`.
-function runHook({ runtime = "codex", arg, sheet, codexHome, homeSheet, machineSheet, context = mandate, host = "cmd", env: hostEnv = t3Env[runtime] } = {}) {
+async function runHook({ runtime = "codex", arg, sheet, codexHome, homeSheet, machineSheet, context = mandate, host = "cmd", env: hostEnv = t3Env[runtime] } = {}) {
   const fixture = mkdtempSync(join(tmpdir(), "pstack windows hook "));
   try {
     const plugin = join(fixture, "plugin with spaces");
@@ -58,14 +60,14 @@ function runHook({ runtime = "codex", arg, sheet, codexHome, homeSheet, machineS
     if (codexHome !== undefined) env.CODEX_HOME = codexHome ? sheetRoot : "";
     const executable = host === "cmd" ? process.env.ComSpec ?? "cmd.exe" : "powershell.exe";
     const args = host === "cmd" ? ["/d", "/s", "/c", command] : ["-NoProfile", "-EncodedCommand", Buffer.from(command, "utf16le").toString("base64")];
-    const result = spawnSync(executable, args, {
+    const child = spawn(executable, args, {
       cwd: antigravity ? plugin : undefined,
       env,
-      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
       windowsVerbatimArguments: host === "cmd",
     });
-    if (result.error) throw result.error;
-    return { status: result.status, out: sheetPaths.reduce(naming, result.stdout), err: result.stderr };
+    const [[status], out, err] = await Promise.all([once(child, "close"), text(child.stdout), text(child.stderr)]);
+    return { status, out: sheetPaths.reduce(naming, out), err };
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }
@@ -74,63 +76,65 @@ function runHook({ runtime = "codex", arg, sheet, codexHome, homeSheet, machineS
 // CI's Windows job sets this, so a platform check that misfires fails there
 // instead of skipping every test.
 const required = process.env.PSTACK_REQUIRE_WINDOWS_HOOK === "1";
+// Each run has a fixture of its own, so the tests can overlap.
+const windows = describe.concurrent.skipIf(process.platform !== "win32" && !required);
 
-describe.skipIf(process.platform !== "win32" && !required)("Windows Codex SessionStart hook", () => {
-  test("injects the shared context without a sheet or Bash", () => {
-    expect(runHook()).toEqual({ status: 0, out: mandate, err: "" });
-    const result = runHook({ host: "powershell" });
+windows("Windows Codex SessionStart hook", () => {
+  test("injects the shared context without a sheet or Bash", async () => {
+    expect(await runHook()).toEqual({ status: 0, out: mandate, err: "" });
+    const result = await runHook({ host: "powershell" });
     expect({ ...result, out: result.out.replaceAll("\r\n", "\n") }).toEqual({ status: 0, out: mandate.replaceAll("\r\n", "\n"), err: "" });
   });
 
-  test("reads USERPROFILE when CODEX_HOME is absent or empty", () => {
+  test("reads USERPROFILE when CODEX_HOME is absent or empty", async () => {
     for (const codexHome of [undefined, false]) {
-      expect(runHook({ codexHome, sheet: "session hook: off\n" })).toEqual({ status: 0, out: "", err: "" });
+      expect(await runHook({ codexHome, sheet: "session hook: off\n" })).toEqual({ status: 0, out: "", err: "" });
     }
   });
 
-  test("CODEX_HOME takes precedence over USERPROFILE", () => {
-    expect(runHook({ codexHome: true, sheet: "session hook: off\r\n", homeSheet: "session hook: on\n" })).toEqual({
+  test("CODEX_HOME takes precedence over USERPROFILE", async () => {
+    expect(await runHook({ codexHome: true, sheet: "session hook: off\r\n", homeSheet: "session hook: on\n" })).toEqual({
       status: 0, out: "", err: "",
     });
-    expect(runHook({ codexHome: true, sheet: "session hook: on\n", homeSheet: "session hook: off\n" })).toEqual({
+    expect(await runHook({ codexHome: true, sheet: "session hook: on\n", homeSheet: "session hook: off\n" })).toEqual({
       status: 0, out: mandate, err: "",
     });
   });
 
-  test("the machine sheet decides over the Codex home sheet", () => {
-    expect(runHook({ machineSheet: "session hook: off\n", sheet: "session hook: on\n" })).toEqual({ status: 0, out: "", err: "" });
-    expect(runHook({ machineSheet: "session hook: on\n", sheet: "session hook: off\n" })).toEqual({
+  test("the machine sheet decides over the Codex home sheet", async () => {
+    expect(await runHook({ machineSheet: "session hook: off\n", sheet: "session hook: on\n" })).toEqual({ status: 0, out: "", err: "" });
+    expect(await runHook({ machineSheet: "session hook: on\n", sheet: "session hook: off\n" })).toEqual({
       status: 0, out: mandate, err: "",
     });
   });
 
   for (const { name, sheet, off, shown } of sheetCases) {
     const does = off ? "injects nothing" : shown.length ? "injects the context and the sheet's lines" : "injects the context";
-    test(`${does} when the sheet has ${name}`, () => {
-      expect(runHook({ sheet })).toEqual({ status: 0, out: off ? "" : withSheet(mandate, shown), err: "" });
+    test(`${does} when the sheet has ${name}`, async () => {
+      expect(await runHook({ sheet })).toEqual({ status: 0, out: off ? "" : withSheet(mandate, shown), err: "" });
     });
   }
 
-  test("shows the machine sheet's lines over the Codex home sheet's", () => {
-    expect(runHook({ machineSheet: "bug-fix: machine-model\n", sheet: "bug-fix: home-model\n" })).toEqual({
+  test("shows the machine sheet's lines over the Codex home sheet's", async () => {
+    expect(await runHook({ machineSheet: "bug-fix: machine-model\n", sheet: "bug-fix: home-model\n" })).toEqual({
       status: 0, out: withSheet(mandate, ["bug-fix: machine-model"]), err: "",
     });
   });
 
-  test("writes UTF-8 context without an added newline", () => {
+  test("writes UTF-8 context without an added newline", async () => {
     const context = "Routing context: 中文 café 🚀";
-    expect(runHook({ context })).toEqual({ status: 0, out: context, err: "" });
+    expect(await runHook({ context })).toEqual({ status: 0, out: context, err: "" });
   });
 
-  test("fails on a runtime it does not know", () => {
-    const result = runHook({ arg: "cursor" });
+  test("fails on a runtime it does not know", async () => {
+    const result = await runHook({ arg: "cursor" });
     expect(result.status).not.toBe(0);
     expect(result.out).toBe("");
     expect(result.err).toContain("cursor");
   });
 
-  test("fails when the context cannot be read", () => {
-    const result = runHook({ context: null });
+  test("fails when the context cannot be read", async () => {
+    const result = await runHook({ context: null });
     expect(result.status).not.toBe(0);
     expect(result.out).toBe("");
     expect(result.err).not.toBe("");
@@ -146,25 +150,25 @@ const windowsHostCases = [
   { name: "T3 Antigravity at a Windows path", env: { GEMINI_HOME: "C:\\Users\\u\\.t3\\userdata\\providers\\antigravity\\default" }, t3: true },
 ];
 
-describe.skipIf(process.platform !== "win32" && !required)("Windows SessionStart host gate", () => {
+windows("Windows SessionStart host gate", () => {
   for (const [runtime, reply, silent] of [["codex", (context) => context, ""], ["antigravity", antigravityReply, "{}\n"]]) {
     describe(runtime, () => {
       for (const { name, env, t3 } of windowsHostCases) {
-        test(`${t3 ? "injects the context" : "injects nothing"} in ${name}`, () => {
-          expect(runHook({ runtime, env })).toEqual({ status: 0, out: t3 ? reply(mandate) : silent, err: "" });
+        test(`${t3 ? "injects the context" : "injects nothing"} in ${name}`, async () => {
+          expect(await runHook({ runtime, env })).toEqual({ status: 0, out: t3 ? reply(mandate) : silent, err: "" });
         });
         if (t3) {
-          test(`injects the context and the sheet's lines in ${name}`, () => {
-            expect(runHook({ runtime, env, machineSheet: "bug-fix: configured-model\n" })).toEqual({
+          test(`injects the context and the sheet's lines in ${name}`, async () => {
+            expect(await runHook({ runtime, env, machineSheet: "bug-fix: configured-model\n" })).toEqual({
               status: 0, out: reply(withSheet(mandate, ["bug-fix: configured-model"])), err: "",
             });
           });
-          test(`injects nothing in ${name} when the machine sheet turns the hook off`, () => {
-            expect(runHook({ runtime, env, machineSheet: "bug-fix: configured-model\nsession hook: off\n" })).toEqual({ status: 0, out: silent, err: "" });
+          test(`injects nothing in ${name} when the machine sheet turns the hook off`, async () => {
+            expect(await runHook({ runtime, env, machineSheet: "bug-fix: configured-model\nsession hook: off\n" })).toEqual({ status: 0, out: silent, err: "" });
           });
         } else {
-          test(`injects nothing in ${name} when the machine sheet has role lines`, () => {
-            expect(runHook({ runtime, env, machineSheet: "bug-fix: configured-model\nsession hook: on\n" })).toEqual({ status: 0, out: silent, err: "" });
+          test(`injects nothing in ${name} when the machine sheet has role lines`, async () => {
+            expect(await runHook({ runtime, env, machineSheet: "bug-fix: configured-model\nsession hook: on\n" })).toEqual({ status: 0, out: silent, err: "" });
           });
         }
       }
@@ -172,61 +176,61 @@ describe.skipIf(process.platform !== "win32" && !required)("Windows SessionStart
   }
 });
 
-describe.skipIf(process.platform !== "win32" && !required)("Windows Antigravity SessionStart hook", () => {
+windows("Windows Antigravity SessionStart hook", () => {
   const run = (options) => runHook({ runtime: "antigravity", ...options });
 
-  test("injects the shared context as session-start.sh does, without a sheet or Bash", () => {
-    expect(run()).toEqual({ status: 0, out: antigravityReply(mandate), err: "" });
+  test("injects the shared context as session-start.sh does, without a sheet or Bash", async () => {
+    expect(await run()).toEqual({ status: 0, out: antigravityReply(mandate), err: "" });
   });
 
-  test("reads the machine sheet and never the Codex home sheet", () => {
-    expect(run({ machineSheet: "session hook: off\n" })).toEqual({ status: 0, out: "{}\n", err: "" });
+  test("reads the machine sheet and never the Codex home sheet", async () => {
+    expect(await run({ machineSheet: "session hook: off\n" })).toEqual({ status: 0, out: "{}\n", err: "" });
     for (const codexHome of [undefined, true]) {
-      expect(run({ codexHome, sheet: "session hook: off\n" })).toEqual({ status: 0, out: antigravityReply(mandate), err: "" });
+      expect(await run({ codexHome, sheet: "session hook: off\n" })).toEqual({ status: 0, out: antigravityReply(mandate), err: "" });
     }
   });
 
   for (const { name, sheet, off, shown } of sheetCases) {
     const does = off ? "injects nothing" : shown.length ? "injects the context and the sheet's lines" : "injects the context";
-    test(`${does} when the machine sheet has ${name}`, () => {
-      expect(run({ machineSheet: sheet })).toEqual({ status: 0, out: off ? "{}\n" : antigravityReply(withSheet(mandate, shown)), err: "" });
+    test(`${does} when the machine sheet has ${name}`, async () => {
+      expect(await run({ machineSheet: sheet })).toEqual({ status: 0, out: off ? "{}\n" : antigravityReply(withSheet(mandate, shown)), err: "" });
     });
   }
 
-  test("escapes quotes, backslashes, tabs, and line ends, and writes UTF-8", () => {
+  test("escapes quotes, backslashes, tabs, and line ends, and writes UTF-8", async () => {
     const context = 'Routing: "t3-pstack" in C:\\Users\\a b\tcafé 中文 🚀\r\nnext\n';
-    expect(run({ context })).toEqual({ status: 0, out: antigravityReply(context), err: "" });
+    expect(await run({ context })).toEqual({ status: 0, out: antigravityReply(context), err: "" });
   });
 });
 
 // hooks/opencode.mjs runs the hook with `opencode` on Windows, only for a
 // session whose system prompt holds T3's orchestration section, so no
 // environment marker decides. It reads only the machine sheet.
-describe.skipIf(process.platform !== "win32" && !required)("Windows OpenCode SessionStart hook", () => {
+windows("Windows OpenCode SessionStart hook", () => {
   const run = (options) => runHook({ arg: "opencode", env: t3Env.opencode, ...options });
   // OpenCode's text names each skill bare, as session-start.sh prints it.
   const openCodeMandate = mandate.replaceAll("t3-pstack:", "");
 
-  test("injects the shared context as session-start.sh does, with no T3 marker in the environment", () => {
-    expect(run()).toEqual({ status: 0, out: openCodeMandate, err: "" });
+  test("injects the shared context as session-start.sh does, with no T3 marker in the environment", async () => {
+    expect(await run()).toEqual({ status: 0, out: openCodeMandate, err: "" });
   });
 
-  test("reads the machine sheet and never the Codex home sheet", () => {
-    expect(run({ machineSheet: "session hook: off\n" })).toEqual({ status: 0, out: "", err: "" });
-    expect(run({ sheet: "session hook: off\n" })).toEqual({ status: 0, out: openCodeMandate, err: "" });
+  test("reads the machine sheet and never the Codex home sheet", async () => {
+    expect(await run({ machineSheet: "session hook: off\n" })).toEqual({ status: 0, out: "", err: "" });
+    expect(await run({ sheet: "session hook: off\n" })).toEqual({ status: 0, out: openCodeMandate, err: "" });
   });
 
   for (const { name, sheet, off, shown } of sheetCases) {
     const does = off ? "injects nothing" : shown.length ? "injects the context and the sheet's lines" : "injects the context";
-    test(`${does} when the machine sheet has ${name}`, () => {
-      expect(run({ machineSheet: sheet })).toEqual({ status: 0, out: off ? "" : withSheet(openCodeMandate, shown), err: "" });
+    test(`${does} when the machine sheet has ${name}`, async () => {
+      expect(await run({ machineSheet: sheet })).toEqual({ status: 0, out: off ? "" : withSheet(openCodeMandate, shown), err: "" });
     });
   }
 });
 
 // Where `sh` is missing, the plugin runs the PowerShell hook.
 describe.skipIf(process.platform !== "win32")("OpenCode's plugin on Windows", () => {
-  test("appends the PowerShell hook's text to a session that holds T3's section", () => {
+  test("appends the PowerShell hook's text to a session that holds T3's section", async () => {
     const fixture = mkdtempSync(join(tmpdir(), "pstack windows opencode "));
     try {
       const plugin = join(fixture, "plugin with spaces");
