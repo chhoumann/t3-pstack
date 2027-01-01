@@ -334,13 +334,15 @@ export const updated = (from, to, version) => (from === to ? `the marketplace ha
 // A doctor check. `warn` marks one that never fails the run.
 export const check = (name, ok, detail, fix, warn = false) => ({ name, ok, detail, ...(ok ? {} : { fix }), ...(warn && { warn }) });
 
-export function treeDigest(root) {
+export function treeDigest(root, generated) {
   root = realpathSync(root);
   const hash = createHash("sha256");
   function visit(path) {
     const stat = lstatSync(path);
     if (stat.isDirectory()) {
-      for (const name of readdirSync(path).sort()) visit(join(path, name));
+      for (const name of readdirSync(path).sort()) {
+        if (path !== root || name !== generated) visit(join(path, name));
+      }
     } else if (stat.isFile()) {
       hash.update(path.slice(root.length).replaceAll("\\", "/") + "\0" + stat.size + "\0");
       hash.update(readFileSync(path));
@@ -353,4 +355,17 @@ export function treeDigest(root) {
   }
   visit(root);
   return hash.digest("hex");
+}
+
+// Whether the copy at `path` holds the plugin's files and no others.
+// `generated` names the one file at its root that the installer writes itself,
+// which the caller checks. A link in the copy counts as a change.
+export function sameTree(path, pluginRoot, generated) {
+  const expected = treeDigest(pluginRoot, generated);
+  try {
+    return treeDigest(path, generated) === expected;
+  } catch (err) {
+    if (!err.symlink) throw err;
+    return false;
+  }
 }
