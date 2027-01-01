@@ -85,7 +85,7 @@ The nine roles and shipped defaults live in `plugins/pstack/models.json`. Omitte
 - **Default tier** (`claudeAgent/claude-opus-5-5 effort=xhigh`): `feature, refactoring` (one role label), `bug-fix`, `perf-issue`, `hillclimb`, `judgment and prose`.
 - **Fast tier** (`claudeAgent/claude-opus-5-5 effort=high`): `swarm workers`.
 - **Panels** (`claudeAgent/claude-fable-5-2 effort=high, claudeAgent/claude-opus-5-5 effort=high, antigravity/gemini-4-neon thought_level=xhigh`): `arena runners`, `interrogate reviewers`.
-- **Cross-judge pool** (`claudeAgent/claude-opus-5-5 effort=high, antigravity/gemini-4-neon thought_level=xhigh`): `arena cross-judge pool`. Arena picks one judge from this ordered list using a vendor other than the parent thread's. Fable and Claude share one vendor, `inherit-parent` and `auto` never judge, and candidates never run simultaneously.
+- **Cross-judge pool** (`claudeAgent/claude-opus-5-5 effort=high, antigravity/gemini-4-neon thought_level=xhigh`): `arena cross-judge pool`. Arena picks one judge from this ordered list using a vendor other than the parent thread's. Second opinions, `show-me-your-work`'s trail review, and `no-prose`'s judge use the same pick. With no other vendor in the list, that judge or review is skipped and the reply says so. Fable and Claude share one vendor, `inherit-parent` and `auto` never judge, and candidates never run simultaneously.
 
 Retired roles from older sheets pass `doctor` with a warning until `setup-pstack` drops them.
 
