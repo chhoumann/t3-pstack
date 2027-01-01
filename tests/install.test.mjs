@@ -718,6 +718,32 @@ describe("Antigravity", () => {
     }
   });
 
+  test.each([
+    ["skills/how/SKILL.md", "link"],
+    ["hooks.json", "link"],
+    ["hooks.json", "directory"],
+  ])("replaces %s when it is a %s, and saves what was there outside the plugins folder", (file, kind) => {
+    const home = antigravityHome();
+    installAntigravity(home, agy);
+    const path = join(installedAt(home), file);
+    const text = readFileSync(path, "utf8");
+    const target = join(tmp(), "target");
+    writeFileSync(target, text);
+    rmSync(path);
+    if (kind === "link") symlinkSync(target, path);
+    else writeJson(join(path, "mine.json"), { mine: true });
+    expect(doctorAntigravity(home, agy)[0]).toMatchObject({ ok: false, detail: `${shipped}, but its files at ${installedAt(home)} are missing or changed` });
+    expect(installAntigravity(home, agy)).toEqual([expect.stringContaining("saved unrecognized files"), `reinstalled ${shipped}, whose files were missing or changed`]);
+    expect(lstatSync(path).isFile()).toBe(true);
+    expect(readFileSync(path, "utf8")).toBe(text);
+    const saved = join(home.dir, "config", readdirSync(join(home.dir, "config")).find((name) => name.startsWith("t3-pstack.saved-")), file);
+    if (kind === "link") expect(readlinkSync(saved)).toBe(target);
+    else expect(JSON.parse(readFileSync(join(saved, "mine.json"), "utf8"))).toEqual({ mine: true });
+    expect(readFileSync(target, "utf8")).toBe(text);
+    expect(installAntigravity(home, agy)).toEqual([]);
+    expect(doctorAntigravity(home, agy)[0]).toEqual({ name: "installed", ok: true, detail: shipped });
+  });
+
   // The plugin's own root hooks.json is Devin's, which agy cannot read.
   test("rewrites a hooks.json that is missing, Devin's, or another platform's", () => {
     const linux = { ...agy, platform: "linux" };

@@ -27,10 +27,11 @@ const hookCommand = (platform) =>
 export const hooksFile = (platform) =>
   JSON.stringify({ "t3-pstack": { SessionStart: [{ type: "command", command: hookCommand(platform) }] } }, null, 2) + "\n";
 
-const intact = (path, { pluginRoot, platform }) =>
-  sameTree(path, pluginRoot, "hooks.json") &&
-  existsSync(join(path, "hooks.json")) &&
-  readFileSync(join(path, "hooks.json"), "utf8") === hooksFile(platform);
+function hasOurHooks(path, platform) {
+  const file = join(path, "hooks.json");
+  return !!lstatSync(file, { throwIfNoEntry: false })?.isFile() && readFileSync(file, "utf8") === hooksFile(platform);
+}
+const intact = (path, { pluginRoot, platform }) => sameTree(path, pluginRoot, "hooks.json") && hasOurHooks(path, platform);
 // config.json wins over the manifest wherever it has an entry, and the
 // manifest ships the plugin on.
 const enabled = (home) => {
@@ -71,9 +72,7 @@ export function doctorAntigravity(home, { pluginRoot, version, hint, platform = 
 export function retireAntigravity(home, { pluginRoot, hint }, write, steps = []) {
   const path = installPath(home);
   if (!lstatSync(path, { throwIfNoEntry: false })) return [];
-  const hook = join(path, "hooks.json");
-  const owned = ownedPlugin(path, pluginRoot) && installedVersion(path) &&
-    existsSync(hook) && readFileSync(hook, "utf8") === hooksFile(process.platform);
+  const owned = ownedPlugin(path, pluginRoot) && installedVersion(path) && hasOurHooks(path, process.platform);
   if (!owned) return [check("discovery", false, `${path} has unknown ownership`, `review and move ${path} aside`)];
   if (!write) return [check("discovery", false, `${path} is active`, hint)];
   preserveExtras(path, pluginRoot, join(home.dir, "config"), steps);

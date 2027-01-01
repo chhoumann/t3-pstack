@@ -423,6 +423,21 @@ test("a link in the private copy is saved without copying its target", () => {
   expect(install("doctor").status).toBe(0);
 });
 
+test.each(["directory", "link"])("disable leaves an Antigravity copy whose hooks.json is a %s for review", (kind) => {
+  const { install, path, settings } = fixture();
+  const copy = join(antigravityProfile(settings, "agy"), "config/plugins/t3-pstack");
+  expect(install("install").status).toBe(0);
+  const hooks = join(copy, "hooks.json");
+  cpSync(hooks, path("hooks.json"));
+  rmSync(hooks);
+  if (kind === "link") symlinkSync(path("hooks.json"), hooks);
+  else mkdirSync(hooks);
+  const result = install("disable");
+  expect(result.status).toBe(1);
+  expect(result.stdout).toContain(`${copy} has unknown ownership`);
+  expect(existsSync(hooks)).toBe(true);
+});
+
 test("status explains when the private copy changed", () => {
   const { install, data } = fixture();
   expect(install("install").status).toBe(0);
