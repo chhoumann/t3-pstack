@@ -472,8 +472,8 @@
     {
       "files": "^skills/(?:no-prose|poteto-mode|show-me-your-work)/SKILL\\.md$",
       "regex": "(?<=\\banother vendor(?:'s model)?)(?=[ .,])",
-      "replacement": " (when `${XDG_CONFIG_HOME:-~/.config}/t3-pstack/models.md` exists, one from that sheet, per Phase C of `../arena/SKILL.md`, else any T3 offers)",
-      "rationale": "Model names: a step that asks for another vendor's model takes it from the user's model sheet, by the one rule arena's Phase C holds, so a provider enabled in T3 but left out of the sheet is never picked (#131). With no sheet the user left nothing out, so any other vendor T3 offers will do. Without those words the chat reads Phase C anyway and skips the step when T3 lacks a default judge. It names both files, because with the session-start hook off nothing else tells the chat where the sheet is"
+      "replacement": " (when there is a model sheet, one from it, per Phase C of `../arena/SKILL.md`, else any T3 offers)",
+      "rationale": "Model names: a step that asks for another vendor's model takes it from the user's model sheet, by the one rule arena's Phase C holds, so a provider enabled in T3 but left out of the sheet is never picked (#131). With no sheet the user left nothing out, so any other vendor T3 offers will do. Without those words the chat reads Phase C anyway and skips the step when T3 lacks a default judge. It names Phase C's file, whose skill says where the sheet can be, because with the session-start hook off nothing else tells the chat"
     },
     {
       "pattern": "spawn one readonly judge from",
