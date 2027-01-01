@@ -69,6 +69,8 @@ If you touched the installer (`tools/install.mjs` or `tools/install/`), also run
 T3_PSTACK_E2E=1 GIT_CONFIG_GLOBAL=/dev/null bun test tests/install-e2e.test.mjs tests/discovery-e2e.test.mjs --timeout 300000
 ```
 
+To run the installer by hand, set a throwaway `HOME`. It leaves folders outside that `HOME` alone unless a flag names them.
+
 If you touched OpenCode's plugin or target (`plugins/pstack/hooks/opencode.mjs` or `tools/install/opencode.mjs`), run its end-to-end test too. It runs the real `opencode` on PATH and each binary that `T3_PSTACK_OPENCODE` lists, so name a binary of the other major there. With `T3_PSTACK_T3` naming a `t3` binary, or `t3` on PATH, it also starts a throwaway T3 server and a real T3 thread on each binary, and fails when T3 no longer sends the `## T3 Code orchestration` heading the plugin gates on:
 
 ```shell
