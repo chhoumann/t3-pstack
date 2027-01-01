@@ -3,7 +3,7 @@
 // shape of a doctor check.
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { chmodSync, chownSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, chownSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { basename, delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
@@ -276,6 +276,12 @@ export function preserveExtras(path, pluginRoot, backupDir, steps) {
     if (stat.isFile() && expected?.isFile()) return;
     if (stat.isDirectory() && expected?.isDirectory()) {
       for (const name of readdirSync(at)) save(join(at, name), join(source, name), join(dest, name));
+    } else if (stat.isSymbolicLink() && !existsSync(at)) {
+      // Node's cpSync throws on a link whose target is missing. On Windows an
+      // absolute one can be a junction, which needs no symlink privilege.
+      const target = readlinkSync(at);
+      mkdirSync(dirname(dest), { recursive: true });
+      symlinkSync(target, dest, isAbsolute(target) ? "junction" : "file");
     } else {
       cpSync(at, dest, { recursive: true, verbatimSymlinks: true });
     }
