@@ -3,29 +3,21 @@ import { join } from "node:path";
 
 import {
   check, claudeSource, MARKETPLACE, marketplaceCheck, PLUGIN_ID, readJson, runCli,
-  ownedPlugin, preserveExtras, sameNameCheck, sameNameSkill, swapInCopy, treeDigest, trustedOnly,
+  ownedPlugin, preserveExtras, sameNameCheck, sameNameSkill, sameTree, swapInCopy, trustedOnly,
 } from "./common.mjs";
 
 const readOr = (path, fallback) => (existsSync(path) ? readJson(path) : fallback);
 
 // The same inline copy works with every Claude account. The empty slot
 // keeps Claude from printing a missing-directory error while off.
-export function privateClaude({ data, on, pluginRoot, digest, hint }, write, steps = []) {
+export function privateClaude({ data, on, pluginRoot, hint }, write, steps = []) {
   const path = join(data, "plugin");
   const stat = lstatSync(path, { throwIfNoEntry: false });
   const present = stat?.isDirectory() && readdirSync(path).length > 0;
   if (stat && (!stat.isDirectory() || (present && !ownedPlugin(path, pluginRoot)))) {
     return check("Claude plugin", false, `unknown owner of ${path}`, `move ${path} aside, then ${hint}`);
   }
-  let ok = !on && stat && !present;
-  if (on && present) {
-    const expected = digest ?? treeDigest(pluginRoot);
-    try {
-      ok = treeDigest(path) === expected;
-    } catch (err) {
-      if (!err.symlink) throw err;
-    }
-  }
+  const ok = on ? present && sameTree(path, pluginRoot) : stat && !present;
   if (!ok && write) {
     if (present) preserveExtras(path, pluginRoot, data, steps);
     if (on) swapInCopy(pluginRoot, path);

@@ -423,6 +423,38 @@ test("a link in the private copy is saved without copying its target", () => {
   expect(install("doctor").status).toBe(0);
 });
 
+// Node's cpSync throws on such a link and Bun's does not, so this runs the installer on Node.
+test("a link to a missing target in a copy is saved, and does not block update", () => {
+  const { install, data, settings } = fixture();
+  const config = join(antigravityProfile(settings, "agy"), "config");
+  expect(install("install").status).toBe(0);
+  const copies = [[join(data, "plugin"), data], [join(config, "plugins/t3-pstack"), config]];
+  for (const [copy] of copies) symlinkSync("missing", join(copy, "note"));
+  const result = install("update");
+  expect(result.status, `a broken link blocked update\n${result.stdout}`).toBe(0);
+  for (const [copy, backups] of copies) {
+    expect(lstatSync(join(copy, "note"), { throwIfNoEntry: false })).toBeUndefined();
+    const saved = readdirSync(backups).find((name) => name.startsWith("t3-pstack.saved-"));
+    expect(readlinkSync(join(backups, saved, "note"))).toBe("missing");
+  }
+  expect(install("doctor").status).toBe(0);
+});
+
+test.each(["directory", "link"])("disable leaves an Antigravity copy whose hooks.json is a %s for review", (kind) => {
+  const { install, path, settings } = fixture();
+  const copy = join(antigravityProfile(settings, "agy"), "config/plugins/t3-pstack");
+  expect(install("install").status).toBe(0);
+  const hooks = join(copy, "hooks.json");
+  cpSync(hooks, path("hooks.json"));
+  rmSync(hooks);
+  if (kind === "link") symlinkSync(path("hooks.json"), hooks);
+  else mkdirSync(hooks);
+  const result = install("disable");
+  expect(result.status).toBe(1);
+  expect(result.stdout).toContain(`${copy} has unknown ownership`);
+  expect(existsSync(hooks)).toBe(true);
+});
+
 test("status explains when the private copy changed", () => {
   const { install, data } = fixture();
   expect(install("install").status).toBe(0);

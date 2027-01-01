@@ -9,10 +9,9 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 
-import { check, readJson, sameNameCheck, sameNameSkill, tempBeside } from "./common.mjs";
+import { check, readJson, sameNameCheck, sameNameSkill, sameTree, tempBeside } from "./common.mjs";
 import { INSTALL_RECORD } from "../plugin.mjs";
 
-const SESSION_START_FILES = ["hooks/session-start.sh", "hooks/session-start-context.md", "skills/setup-pstack/scripts/read-sheet.sh"];
 const copyPath = (home) => join(real(home.dir), "t3-pstack");
 const hooksPath = (home) => join(home.dir, "hooks", "t3-pstack.json");
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
@@ -120,19 +119,20 @@ function extraFiles(path, record) {
   return [...files(path)].filter((file) => file !== INSTALL_RECORD && !listed.has(file));
 }
 
-const stale = (path, record, { version, skills, pluginRoot }) =>
-  record.version !== version ||
-  !record.files.every((file) => existsSync(join(path, file))) ||
-  ![...skills.keys()].every((name) => existsSync(join(path, "skills", name, "SKILL.md"))) ||
-  !SESSION_START_FILES.every((file) => readFileSync(join(path, file)).equals(readFileSync(join(pluginRoot, file))));
-
-function copyState(path, context) {
+// Who made the copy, which says nothing about whether it is current.
+function ownership(path) {
   if (!lstatSync(path, { throwIfNoEntry: false })) return { kind: "missing" };
   const record = readRecord(path);
   if (!record) return { kind: "foreign" };
   const extra = extraFiles(path, record);
-  if (extra.length) return { kind: "extra", record, extra };
-  return { kind: stale(path, record, context) ? "stale" : "current", record };
+  return extra.length ? { kind: "extra", record, extra } : { kind: "ours", record };
+}
+
+function copyState(path, { version, pluginRoot }) {
+  const found = ownership(path);
+  if (found.kind !== "ours") return found;
+  const current = found.record.version === version && sameTree(path, pluginRoot, INSTALL_RECORD);
+  return { ...found, kind: current ? "current" : "stale" };
 }
 
 const theirs = (state) => state.kind === "foreign" || state.kind === "extra";
@@ -160,7 +160,7 @@ function replaceCopy(path, state, hooks, context) {
   if (old) renameSync(path, old);
   // Checked again once moved aside, so nothing that landed at the path after
   // copyState read it gets deleted.
-  if (old && theirs(copyState(old, context))) {
+  if (old && theirs(ownership(old))) {
     renameSync(old, path);
     rmSync(fresh, { recursive: true, force: true });
     throw new Error(`${path} changed while the installer ran, so the installer left it as it was`);
@@ -303,7 +303,7 @@ export function retireKiro(home, context, write, steps = []) {
     } else active = true;
   }
   if (active) checks.push(check("discovery", false, `${path} is active`, context.on ? "run update" : context.hint));
-  if (write && !checks.some((c) => !c.warn) && record && !theirs(copyState(path, context))) {
+  if (write && !checks.some((c) => !c.warn) && ownership(path).kind === "ours") {
     rmSync(path, { recursive: true });
     steps.push(`removed ${path}`);
   }

@@ -718,6 +718,32 @@ describe("Antigravity", () => {
     }
   });
 
+  test.each([
+    ["skills/how/SKILL.md", "link"],
+    ["hooks.json", "link"],
+    ["hooks.json", "directory"],
+  ])("replaces %s when it is a %s, and saves what was there outside the plugins folder", (file, kind) => {
+    const home = antigravityHome();
+    installAntigravity(home, agy);
+    const path = join(installedAt(home), file);
+    const text = readFileSync(path, "utf8");
+    const target = join(tmp(), "target");
+    writeFileSync(target, text);
+    rmSync(path);
+    if (kind === "link") symlinkSync(target, path);
+    else writeJson(join(path, "mine.json"), { mine: true });
+    expect(doctorAntigravity(home, agy)[0]).toMatchObject({ ok: false, detail: `${shipped}, but its files at ${installedAt(home)} are missing or changed` });
+    expect(installAntigravity(home, agy)).toEqual([expect.stringContaining("saved unrecognized files"), `reinstalled ${shipped}, whose files were missing or changed`]);
+    expect(lstatSync(path).isFile()).toBe(true);
+    expect(readFileSync(path, "utf8")).toBe(text);
+    const saved = join(home.dir, "config", readdirSync(join(home.dir, "config")).find((name) => name.startsWith("t3-pstack.saved-")), file);
+    if (kind === "link") expect(readlinkSync(saved)).toBe(target);
+    else expect(JSON.parse(readFileSync(join(saved, "mine.json"), "utf8"))).toEqual({ mine: true });
+    expect(readFileSync(target, "utf8")).toBe(text);
+    expect(installAntigravity(home, agy)).toEqual([]);
+    expect(doctorAntigravity(home, agy)[0]).toEqual({ name: "installed", ok: true, detail: shipped });
+  });
+
   // The plugin's own root hooks.json is Devin's, which agy cannot read.
   test("rewrites a hooks.json that is missing, Devin's, or another platform's", () => {
     const linux = { ...agy, platform: "linux" };
@@ -875,6 +901,18 @@ describe("Antigravity", () => {
     expect(sourceState()).toEqual(before);
   });
 
+  test("saves a file it did not put there beside the profile's plugins, then reinstalls the same version without it", () => {
+    const home = antigravityHome();
+    installAntigravity(home, agy);
+    writeFileSync(join(installedAt(home), "my-notes.md"), "personal\n");
+    expect(doctorAntigravity(home, agy)[0].ok).toBe(false);
+    const [saved, ...steps] = installAntigravity(home, agy);
+    expect(readFileSync(join(saved.split(" in ").at(-1), "my-notes.md"), "utf8")).toBe("personal\n");
+    expect(steps).toEqual([`reinstalled ${shipped}, whose files were missing or changed`]);
+    expect(existsSync(join(installedAt(home), "my-notes.md"))).toBe(false);
+    expect(doctorAntigravity(home, agy)[0].ok).toBe(true);
+  });
+
   test("leaves a dangling link at the install path alone", () => {
     const home = antigravityHome();
     mkdirSync(join(home.dir, "config/plugins"), { recursive: true });
@@ -930,8 +968,8 @@ function kiroInstaller(user, providerInstances, env = {}) {
   symlinkSync(spawnSync("node", ["-p", "process.execPath"], { encoding: "utf8" }).stdout.trim(), join(bin, "node"));
   writeFileSync(join(bin, "kiro-cli"), "#!/bin/sh\n", { mode: 0o755 });
   writeJson(join(user, ".t3/userdata/settings.json"), { providerInstances: { ...wired(user), ...providerInstances } });
-  return (command) => {
-    const r = spawnSync(join(bin, "node"), [join(repoRoot, "tools/install.mjs"), command, "--source", repoRoot, "--json"], {
+  return (command, source = repoRoot) => {
+    const r = spawnSync(join(bin, "node"), [join(repoRoot, "tools/install.mjs"), command, "--source", source, "--json"], {
       cwd: user,
       env: { PATH: `${bin}:/usr/bin:/bin`, HOME: user, ...env },
       encoding: "utf8",
@@ -1294,6 +1332,68 @@ describe("Kiro", () => {
     expect(status).toBe(1);
     expect(report.settings.checks.map((c) => c.fix).join()).toContain("KIRO_HOME=" + dir);
     for (const root of [dir, shell, join(user, ".kiro")]) expect(existsSync(join(root, "skills"))).toBe(false);
+  });
+});
+
+// main moves between releases, and `npx github:chhoumann/t3-pstack` installs from it.
+describe("a source that changed without a version bump", () => {
+  const COPY = {
+    antigravity: { generated: "hooks.json", at: (user) => join(antigravityProfile(join(user, ".t3/userdata/settings.json"), "antigravity"), "config/plugins/t3-pstack") },
+    kiro: { generated: RECORD, at: (user) => join(user, ".local/share/t3-pstack/kiro/work/t3-pstack") },
+  };
+  // Installs each harness from a copy of this repository, which the test then changes.
+  function installed() {
+    const user = tmp();
+    const run = kiroInstaller(user, {
+      antigravity: { driver: "antigravity", enabled: true },
+      work: { driver: "kiro", environment: [{ name: "KIRO_HOME", value: join(user, ".local/share/t3-pstack/kiro/work") }] },
+    });
+    const source = tmp();
+    for (const path of ["plugins", "tools/frozen-hooks.json"]) {
+      cpSync(join(repoRoot, path), join(source, path), { recursive: true, filter: (src) => !src.includes("node_modules") });
+    }
+    expect(run("install", source).status).toBe(0);
+    const row = (command, harness) => run(command, source).report.homes.find((h) => h.harness === harness);
+    return { user, run, source, plugin: join(source, "plugins/pstack"), row };
+  }
+  const CHANGES = [
+    ["edited", (plugin) => writeFileSync(join(plugin, "skills/setup-pstack/scripts/t3-sheet.mjs"), "// edited\n", { flag: "a" })],
+    ["added", (plugin) => writeFileSync(join(plugin, "skills/how/added.md"), "added\n")],
+    ["dropped", (plugin) => rmSync(join(plugin, "skills/how"), { recursive: true })],
+  ];
+
+  test.each(Object.keys(COPY))("doctor fails the %s copy", (harness) => {
+    for (const [kind, change] of CHANGES) {
+      const { user, plugin, row } = installed();
+      change(plugin);
+      const check = row("doctor", harness).checks.find((c) => c.name === "installed");
+      expect(check, `doctor passed a stale ${harness} copy after the source ${kind} a file`).toMatchObject({
+        ok: false,
+        detail: `${shipped}, but its files at ${COPY[harness].at(user)} are missing or changed`,
+      });
+    }
+  });
+
+  test.each(Object.keys(COPY))("update replaces the %s copy, and a second update changes nothing", (harness) => {
+    const { generated, at } = COPY[harness];
+    for (const [kind, change] of CHANGES) {
+      const { user, plugin, row } = installed();
+      change(plugin);
+      const { steps, checks } = row("update", harness);
+      const tree = (dir) => Object.fromEntries(Object.entries(treeState(dir)).map(([path, data]) => [path.slice(dir.length + 1), data]).filter(([path]) => path !== generated));
+      expect(Bun.deepEquals(tree(at(user)), tree(plugin)), `update left a stale ${harness} copy after the source ${kind} a file`).toBe(true);
+      expect(steps).toContain(`reinstalled ${shipped}, whose files were missing or changed`);
+      expect(checks.every((c) => c.ok)).toBe(true);
+      expect(row("update", harness).steps).toEqual([]);
+    }
+  });
+
+  test("disable removes the Kiro copy while a link in the source keeps it from being verified", () => {
+    const { user, run, source, plugin } = installed();
+    symlinkSync("missing", join(plugin, "note"));
+    const { status, report } = run("disable", source);
+    expect(status, JSON.stringify(report.homes)).toBe(0);
+    expect(existsSync(COPY.kiro.at(user))).toBe(false);
   });
 });
 
