@@ -9,7 +9,7 @@ import { parseArgs } from "node:util";
 import { doctorAntigravity, installAntigravity, retireAntigravity } from "./install/antigravity.mjs";
 import { privateClaude, retireClaude } from "./install/claude.mjs";
 import { doctorCodex, installCodex, retireCodex } from "./install/codex.mjs";
-import { check, hasCli, HOME_REPO, installHint, npxOrigin, parseSource, readJson, sameNameCheck, sameNameSkill, treeDigest } from "./install/common.mjs";
+import { check, hasCli, HOME_REPO, installHint, npxOrigin, ownFolders, parseSource, readJson, sameNameCheck, sameNameSkill, treeDigest } from "./install/common.mjs";
 import { summary } from "./install/control.mjs";
 import { discoverHomes, launchChecks, privateKiroHomes, readT3Settings, samePath, t3SettingsPath } from "./install/homes.mjs";
 import { doctorKiro, installKiro, retireKiro } from "./install/kiro.mjs";
@@ -86,7 +86,7 @@ async function run(argv, env, home) {
   const digest = on && write ? treeDigest(facts.pluginRoot) : undefined;
   const context = { digest, data, on, update, source, trusted, hint, pluginRoot: facts.pluginRoot, version: facts.version, skills: facts.skills, codexHook: facts.codexHook };
   const config = readT3Settings(t3SettingsPath(env, home));
-  const { homes, settings } = discoverHomes({
+  const { homes: found, settings } = discoverHomes({
     config,
     env,
     home,
@@ -95,13 +95,20 @@ async function run(argv, env, home) {
     kiroHomes: values["kiro-home"],
   });
   const standalone = (harness, dir, bin = null) => {
-    if (existsSync(dir) && !homes.some((h) => h.harness === harness && h.dir === dir)) {
-      homes.push({ harness, dir, from: ["standalone"], bin });
+    if (existsSync(dir) && !found.some((h) => h.harness === harness && h.dir === dir)) {
+      found.push({ harness, dir, from: ["standalone"], bin });
     }
   };
   standalone("antigravity", join(home, ".gemini"));
   standalone("opencode", join(home, ".config/opencode"), "opencode");
   if (env.OPENCODE_CONFIG_DIR) standalone("opencode", resolve(env.OPENCODE_CONFIG_DIR), "opencode");
+  const own = ownFolders(home);
+  const homes = found.filter(({ dir, from }) => own(dir) || from.some((source) => source.startsWith("--")));
+  const sheet = sheetPath(env, home);
+  const ownSheet = own(sheet);
+  const leftAlone = found.filter((target) => !homes.includes(target))
+    .map(({ harness, dir }) => `${values[`${harness}-home`] ? `--${harness}-home` : HARNESSES[harness].name} ${dir}`);
+  if (!ownSheet) leftAlone.push(`model sheet ${sheet}`);
   const catalog = values.catalog ? readJson(values.catalog) : null;
 
   const settingsChecks = settings.secrets.map(({ from, harness }) =>
@@ -113,7 +120,7 @@ async function run(argv, env, home) {
       harness === "kiro" || values[`${harness}-home`].length > 0,
     ),
   );
-  const report = { command, on, version: facts.version, source: source.arg, settings: { ...settings, steps: [], checks: settingsChecks }, homes: [] };
+  const report = { command, on, version: facts.version, source: source.arg, leftAlone, settings: { ...settings, steps: [], checks: settingsChecks }, homes: [] };
   const global = join(home, ".gemini/config/config.json");
   try {
     if (existsSync(global) && readJson(global).plugins?.["t3-pstack"]?.enabled === true) {
@@ -200,17 +207,16 @@ async function run(argv, env, home) {
       row.checks.push(check(command === "doctor" ? "doctor" : "install", false, err.message, err.fix ?? hint));
     }
   }
-  const sheet = sheetPath(env, home);
   const sheetHomes = homes.filter((target) => SHEET_HARNESSES.has(target.harness));
   report.sheet = { path: sheet, steps: [], checks: [] };
   try {
-    if (update && on) report.sheet.steps = moveSheet(sheet, sheetHomes);
+    if (update && on && ownSheet) report.sheet.steps = moveSheet(sheet, sheetHomes);
   } catch (err) {
     report.sheet.checks.push(check("move", false, err.message, hint));
   }
   try {
-    report.hook = readSheet(sheet).split(/\r?\n/).includes("session hook: off") ? "off" : "on";
-    if (on) report.sheet.checks.push(...doctorSheet(sheet, sheetHomes, { catalog, roles: facts.roles, tiers: facts.tiers, retired: facts.retired, hint }));
+    report.hook = !ownSheet ? "unchecked" : readSheet(sheet).split(/\r?\n/).includes("session hook: off") ? "off" : "on";
+    if (on && ownSheet) report.sheet.checks.push(...doctorSheet(sheet, sheetHomes, { catalog, roles: facts.roles, tiers: facts.tiers, retired: facts.retired, hint }));
   } catch (err) {
     report.hook = "unchecked";
     report.sheet.checks.push(check("sheet", false, err.message, `check ${sheet}`));
@@ -222,10 +228,13 @@ async function run(argv, env, home) {
   return { report, json: values.json };
 }
 
-function render({ command, version, source, settings, homes, sheet, failed, warnings, summary }) {
+function render({ command, version, source, leftAlone, settings, homes, sheet, failed, warnings, summary }) {
   const brief = command === "status";
-  if (brief && !failed && !warnings) return summary;
-  const lines = [`t3-pstack ${version} from ${source}`];
+  const note = leftAlone.length
+    ? [`This run's home folder is not your account's. Outside it, only a folder that a flag names is used, so these were left alone: ${leftAlone.join(", ")}`]
+    : [];
+  if (brief && !failed && !warnings) return [summary, ...note].join("\n");
+  const lines = [`t3-pstack ${version} from ${source}`, ...note];
   const section = (title, steps, checks) => {
     if (!steps.length && !checks.length) return;
     lines.push("", title);

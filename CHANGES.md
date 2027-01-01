@@ -1,5 +1,11 @@
 # CHANGES
 
+## 3.1.4 - Keep a run with a throwaway HOME out of your real folders
+
+Running the installer with a throwaway `HOME` could still change your real setup, because an inherited `T3CODE_HOME`, `XDG_CONFIG_HOME`, or `CODEX_HOME` led it there. When `HOME` is not your account's own home folder, every command, including `doctor` and `status`, now leaves folders outside it alone unless `--claude-home`, `--codex-home`, or `--kiro-home` names them. It leaves a model sheet outside it alone too. One line in the output lists what was left alone. Runs with your normal `HOME` work as before.
+
+Run `npx -y github:chhoumann/t3-pstack update`, restart provider servers, and open new T3 chats. The hooks files did not change, so no other step is needed.
+
 ## 3.1.3 - Take reviewers from your model sheet
 
 - Second opinions, `show-me-your-work`'s trail review, and `no-prose`'s judge now take another vendor's model from your model sheet ([#131](https://github.com/chhoumann/t3-pstack/issues/131)). Previously, they could pick a provider you enabled in T3 Code but left out of the sheet, such as Codex. If the sheet names only the chat's own vendor, these optional steps are skipped and the reply says so. A required review stays blocked. With `session hook: off`, the agent can still miss the sheet and pick another provider.
