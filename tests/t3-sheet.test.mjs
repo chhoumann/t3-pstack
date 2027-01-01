@@ -55,6 +55,14 @@ describe("parseEntry", () => {
     expect(() => parseEntry("opencode/openrouter/")).toThrow("does not start with <providerInstanceId>/<modelId>");
   });
 
+  test("only accepts [1m] at the end of a model ID", () => {
+    for (const target of ["claudeAgent/[1m]", "claudeAgent/opus[1m", "claudeAgent/opus[1m]/other", "claudeAgent/opus[1m][1m]"]) {
+      expect(() => parseEntry(target)).toThrow("does not start with <providerInstanceId>/<modelId>");
+    }
+    expect(family("claude[1m]")).toBe("claude");
+    expect(family("openrouter/anthropic/claude-fable[1m]")).toBe("claude-fable");
+  });
+
   test("a route prefix in the model ID does not decide its family", () => {
     expect(family("openrouter/x-ai/grok-4.7")).toBe("grok");
     expect(family("openrouter/anthropic/claude-opus-5-5")).toBe("claude");
@@ -90,6 +98,16 @@ describe("checkSheet against a catalog", () => {
     const sheet = setup.match(/```markdown\n(# pstack model configuration \(T3\)[\s\S]*?)```/)[1];
     expect(parseSheet(sheet)).toHaveLength(roles.length + 1);
     expect(check(sheet)).toEqual([]);
+  });
+
+  test("keeps Claude's [1m] suffix for catalog lookup and counts Claude on a panel", () => {
+    const tagged = structuredClone(catalog);
+    const claude = tagged.providers.find((p) => p.providerInstanceId === "claudeAgent");
+    claude.models.push({ id: "claude-opus-5-6[1m]", options: [{ id: "effort", values: ["xhigh"] }] });
+    const target = "claudeAgent/claude-opus-5-6[1m] effort=xhigh";
+    const sheet = `feature, refactoring: ${target}\n${PANEL}: ${target}, grok/grok-4.7`;
+    expect(check(sheet, null)).toEqual([]);
+    expect(check(sheet, tagged)).toEqual([]);
   });
 
   test("names each entry that cannot dispatch here", () => {

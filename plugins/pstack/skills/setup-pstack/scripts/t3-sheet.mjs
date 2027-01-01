@@ -24,7 +24,7 @@ export function parseEntry(text) {
     if (pairs.length) throw new Error(`"${text.trim()}": ${target} takes no options`);
     return null;
   }
-  const match = target.match(/^([A-Za-z0-9_-]+)\/([A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*)$/);
+  const match = target.match(/^([A-Za-z0-9_-]+)\/([A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*(?:\[1m\])?)$/);
   if (!match) throw new Error(`"${text.trim()}" does not start with <providerInstanceId>/<modelId>`);
   const options = Object.create(null);
   for (const pair of pairs) {
@@ -40,8 +40,9 @@ export function parseEntry(text) {
 // last `/` part, so a Claude model served by a Codex-driver pool still counts as
 // Claude, and an OpenCode route prefix such as `openrouter/` decides nothing.
 // Fable is its own family, `claude-fable`, as Lauren's pstack has it since 0.15.42.
+// A trailing `[1m]` is a context size, so `route[1m]` and `route` are one family.
 export function family(model) {
-  const id = model.split("/").pop();
+  const id = model.split("/").pop().replace(/\[1m\]$/, "");
   return /^claude-fable(?:-|$)/.test(id) ? "claude-fable" : id.split("-")[0];
 }
 
