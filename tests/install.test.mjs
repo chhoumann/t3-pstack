@@ -655,6 +655,12 @@ const pluginRoot = join(repoRoot, "plugins/pstack");
 const shipped = JSON.parse(readFileSync(join(pluginRoot, ".antigravity-plugin/plugin.json"), "utf8")).version;
 const agy = { pluginRoot, version: shipped, skills, hint: FIX };
 const installedAt = (home) => join(home.dir, "config/plugins/t3-pstack");
+function editablePluginCopy() {
+  const root = join(tmp(), "pstack");
+  cpSync(pluginRoot, root, { recursive: true });
+  return root;
+}
+const NON_HOOK_FILES = ["skills/setup-pstack/scripts/t3-sheet.mjs", "skills/how/SKILL.md", "agents/poteto-agent.md"];
 // The hooks file agy reads from the copy, which runs its command in the copy
 // with `sh -c` on Unix and `cmd /c` on Windows.
 const agyHooks = (home) => JSON.parse(readFileSync(join(installedAt(home), "hooks.json"), "utf8"));
@@ -716,6 +722,47 @@ describe("Antigravity", () => {
       expect(installAntigravity(home, agy)).toEqual([`reinstalled ${shipped}, whose files were missing or changed`]);
       expect(readFileSync(join(installedAt(home), file))).toEqual(readFileSync(join(pluginRoot, file)));
     }
+  });
+
+  test.each(["source", "installed copy"])("reinstalls at the same version when a file no hook reads changes in the %s", (changed) => {
+    for (const file of NON_HOOK_FILES) {
+      const home = antigravityHome();
+      const context = { ...agy, pluginRoot: editablePluginCopy() };
+      installAntigravity(home, context);
+      writeFileSync(join(changed === "source" ? context.pluginRoot : installedAt(home), file), "changed\n");
+      expect(doctorAntigravity(home, context)[0]).toEqual({ name: "installed", ok: false, detail: `${shipped}, but its files at ${installedAt(home)} are missing or changed`, fix: FIX });
+      expect(installAntigravity(home, context)).toEqual([`reinstalled ${shipped}, whose files were missing or changed`]);
+      expect(readFileSync(join(installedAt(home), file))).toEqual(readFileSync(join(context.pluginRoot, file)));
+      expect(installAntigravity(home, context)).toEqual([]);
+      expect(doctorAntigravity(home, context)[0]).toEqual({ name: "installed", ok: true, detail: shipped });
+    }
+  });
+
+  test.each([
+    ["skills/how/SKILL.md", "link"],
+    ["hooks.json", "link"],
+    ["hooks.json", "directory"],
+  ])("replaces %s when it is a %s, and saves what was there outside the plugins folder", (file, kind) => {
+    const home = antigravityHome();
+    installAntigravity(home, agy);
+    const path = join(installedAt(home), file);
+    const text = readFileSync(path, "utf8");
+    const target = join(tmp(), "target");
+    writeFileSync(target, text);
+    rmSync(path);
+    if (kind === "link") symlinkSync(target, path);
+    else writeJson(join(path, "mine.json"), { mine: true });
+    expect(doctorAntigravity(home, agy)[0]).toMatchObject({ ok: false, detail: `${shipped}, but its files at ${installedAt(home)} are missing or changed` });
+    const steps = installAntigravity(home, agy);
+    expect(steps).toEqual([expect.stringContaining("saved unrecognized files"), `reinstalled ${shipped}, whose files were missing or changed`]);
+    expect(lstatSync(path).isFile()).toBe(true);
+    expect(readFileSync(path, "utf8")).toBe(text);
+    const saved = join(home.dir, "config", readdirSync(join(home.dir, "config")).find((name) => name.startsWith("t3-pstack.saved-")), file);
+    if (kind === "link") expect(readlinkSync(saved)).toBe(target);
+    else expect(JSON.parse(readFileSync(join(saved, "mine.json"), "utf8"))).toEqual({ mine: true });
+    expect(readFileSync(target, "utf8")).toBe(text);
+    expect(installAntigravity(home, agy)).toEqual([]);
+    expect(doctorAntigravity(home, agy)[0]).toEqual({ name: "installed", ok: true, detail: shipped });
   });
 
   // The plugin's own root hooks.json is Devin's, which agy cannot read.
@@ -1171,6 +1218,57 @@ describe("Kiro", () => {
     expect(installKiro(home, kiro)).toEqual([`reinstalled ${shipped}, whose files were missing or changed`]);
     expect(existsSync(join(copy, ".claude-plugin/plugin.json"))).toBe(true);
     expect(doctorKiro(home, kiro).every((c) => c.ok)).toBe(true);
+  });
+
+  test.each(["source", "installed copy"])("reinstalls at the same version when a file no hook reads changes in the %s", (changed) => {
+    for (const file of NON_HOOK_FILES) {
+      const home = kiroHome();
+      const copy = join(home.dir, "t3-pstack");
+      const context = { ...kiro, pluginRoot: editablePluginCopy() };
+      installKiro(home, context);
+      writeFileSync(join(changed === "source" ? context.pluginRoot : copy, file), "changed\n");
+      expect(doctorKiro(home, context)[0]).toEqual({ name: "installed", ok: false, detail: `${shipped}, but its files at ${copy} are missing or changed`, fix: FIX });
+      expect(installKiro(home, context)).toEqual([`reinstalled ${shipped}, whose files were missing or changed`]);
+      expect(readFileSync(join(copy, file))).toEqual(readFileSync(join(context.pluginRoot, file)));
+      expect(installKiro(home, context)).toEqual([]);
+      expect(doctorKiro(home, context).every((c) => c.ok)).toBe(true);
+    }
+  });
+
+  test("replaces a plugin file that became a link, and leaves the link's target alone", () => {
+    const home = kiroHome();
+    installKiro(home, kiro);
+    const copy = join(home.dir, "t3-pstack");
+    const path = join(copy, "agents/poteto-agent.md");
+    const text = readFileSync(path, "utf8");
+    const target = join(tmp(), "target.md");
+    writeFileSync(target, text);
+    rmSync(path);
+    symlinkSync(target, path);
+    expect(doctorKiro(home, kiro)[0]).toEqual({ name: "installed", ok: false, detail: `${shipped}, but its files at ${copy} are missing or changed`, fix: FIX });
+    expect(installKiro(home, kiro)).toEqual([`reinstalled ${shipped}, whose files were missing or changed`]);
+    expect(lstatSync(path).isFile()).toBe(true);
+    expect(readFileSync(path, "utf8")).toBe(text);
+    expect(readFileSync(target, "utf8")).toBe(text);
+    expect(installKiro(home, kiro)).toEqual([]);
+    expect(doctorKiro(home, kiro).every((c) => c.ok)).toBe(true);
+  });
+
+  test("leaves its own copy whole when it holds a user's file and link, even where a plugin file changed at the same version", () => {
+    const home = kiroHome();
+    installKiro(home, kiro);
+    const copy = join(home.dir, "t3-pstack");
+    writeFileSync(join(copy, "agents/poteto-agent.md"), "changed\n");
+    writeFileSync(join(copy, "my-notes.md"), "personal\n");
+    symlinkSync(join(copy, "my-notes.md"), join(copy, "skills/my-link.md"));
+    const before = treeState(copy);
+    expect(installKiro(home, kiro)).toEqual([]);
+    expect(treeState(copy)).toEqual(before);
+    const [installed, ...others] = doctorKiro(home, kiro);
+    expect(others).toEqual([]);
+    expect(installed).toMatchObject({ name: "installed", ok: false, fix: `move or delete them, then ${FIX}` });
+    expect(installed.detail).toContain(`${copy} holds files the installer did not put there`);
+    for (const file of ["my-notes.md", join("skills", "my-link.md")]) expect(installed.detail).toContain(file);
   });
 
   test("the hook file's commands route from a home whose path holds a space and a quote", () => {
