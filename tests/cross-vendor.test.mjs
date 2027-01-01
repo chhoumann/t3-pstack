@@ -49,8 +49,8 @@ describe("cross-vendor dispatch", () => {
     expect(anyEnabledProvider).toEqual([]);
   });
 
-  test("arena's Phase C picks from the sheet's pool and skips the judge when the pool has no other vendor", () => {
+  test("arena's Phase C picks from the sheet's pool and skips the judge when the pool holds only the parent's vendor", () => {
     expect(phaseC).toContain("`arena cross-judge pool` line in the model sheet");
-    expect(phaseC).toMatch(/no entry from another vendor[^.]*\bskip/);
+    expect(phaseC).toMatch(/only the parent's vendor[^.]*\bskip/);
   });
 });

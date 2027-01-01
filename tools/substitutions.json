@@ -466,26 +466,14 @@
     {
       "pattern": "If the Task tool rejects a slug, use the nearest valid slug of the same family, then the next such entry, or skip the judge, and say so.",
       "files": "^skills/arena/SKILL\\.md$",
-      "replacement": "If `delegate_task` rejects an entry, use another target of the same family from `orchestrator_capabilities`, on a provider instance the sheet names, then the next such entry, or skip the judge, and say so. A pool with no entry from another vendor also skips the judge. Never add a vendor to the pool because `orchestrator_capabilities` lists it.",
-      "rationale": "Tool actions: Dispatch (a rejected target falls back to another target of its family that orchestrator_capabilities lists). The judge stays on the sheet's providers, and a one-vendor pool skips it (#131)"
+      "replacement": "If `delegate_task` rejects an entry, use another target of the same family from `orchestrator_capabilities`, then the next such entry, or skip the judge, and say so. A pool with only the parent's vendor also skips the judge.",
+      "rationale": "Tool actions: Dispatch (a rejected target falls back to another target of its family that orchestrator_capabilities lists, and a one-vendor sheet skips the judge, #131)"
     },
     {
-      "files": "^skills/show-me-your-work/SKILL\\.md$",
-      "pattern": "spawn a subagent on another vendor's model than the one that did the work.",
-      "replacement": "spawn a subagent on another vendor's model than the one that did the work, picked from the model sheet as the **arena** skill's Phase C picks its judge. If that skips the judge, skip this review and give the reason in place of the reviewer's model.",
-      "rationale": "Another vendor's model comes from the model sheet by arena's Phase C, so a provider enabled in T3 but left out of the sheet is never picked (#131)"
-    },
-    {
-      "files": "^skills/poteto-mode/SKILL\\.md$",
-      "pattern": "A second opinion is the same prompt on another vendor's model.",
-      "replacement": "A second opinion is the same prompt on another vendor's model, picked from the model sheet as the **arena** skill's Phase C picks its judge.",
-      "rationale": "Another vendor's model comes from the model sheet by arena's Phase C, so a provider enabled in T3 but left out of the sheet is never picked (#131)"
-    },
-    {
-      "files": "^skills/no-prose/SKILL\\.md$",
-      "pattern": "a separate judge model from another vendor, counterbalancing",
-      "replacement": "a separate judge model from another vendor, picked from the model sheet as the **arena** skill's Phase C picks its judge, counterbalancing",
-      "rationale": "Another vendor's model comes from the model sheet by arena's Phase C, so a provider enabled in T3 but left out of the sheet is never picked (#131)"
+      "files": "^skills/(?!arena/)[^/]+/SKILL\\.md$",
+      "regex": "(?<=\\banother vendor(?:'s model)?)(?=[ .,])",
+      "replacement": " (from the model sheet `~/.config/t3-pstack/models.md`, per Phase C of `../arena/SKILL.md`)",
+      "rationale": "Model names: every skill that asks for another vendor's model takes it from the model sheet, by the one rule arena's Phase C holds, so a provider enabled in T3 but left out of the sheet is never picked (#131). It names both files, because with the session-start hook off nothing else tells the chat where the sheet is"
     },
     {
       "pattern": "spawn one readonly judge from",
