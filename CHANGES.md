@@ -1,5 +1,12 @@
 # CHANGES
 
+## 3.1.3 - Take reviewers from your model sheet
+
+- Second opinions, `show-me-your-work`'s trail review, and `no-prose`'s judge now take another vendor's model from your model sheet ([#131](https://github.com/chhoumann/t3-pstack/issues/131)). Previously, they could pick a provider you enabled in T3 Code but left out of the sheet, such as Codex. If the sheet names only the chat's own vendor, these optional steps are skipped and the reply says so. A required review stays blocked. With `session hook: off`, the agent can still miss the sheet and pick another provider.
+- Model sheets now accept Claude model IDs ending in `[1m]`, such as `claude-opus-5-6[1m]` ([#132](https://github.com/chhoumann/t3-pstack/issues/132)). Previously, `doctor` and `update` rejected them.
+
+Run `npx -y github:chhoumann/t3-pstack update`, restart provider servers, and open new T3 chats. The hooks files did not change, so no other step is needed.
+
 ## 3.1.2 - Fix Codex cleanup when the marketplace is gone
 
 A marketplace refresh during `disable` could restore the plugin cache and leave `update` and `doctor` stuck. `disable` now removes the verified single-plugin Git marketplace before removing the plugin.
