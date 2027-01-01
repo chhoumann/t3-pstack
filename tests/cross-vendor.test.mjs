@@ -1,5 +1,5 @@
 // A skill step that asks for a reviewer, second opinion, or judge on another
-// vendor's model must take it from the user's model sheet. A step that names no
+// vendor's model must point at the user's model sheet. A step that names no
 // source leaves the agent to pick from orchestrator_capabilities, which also
 // lists providers the user enabled in T3 Code but left out of the sheet.
 import { describe, expect, test } from "bun:test";
