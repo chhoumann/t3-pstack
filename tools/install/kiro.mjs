@@ -9,10 +9,9 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 
-import { check, readJson, sameNameCheck, sameNameSkill, tempBeside } from "./common.mjs";
+import { check, readJson, sameNameCheck, sameNameSkill, tempBeside, treeDigest, treeMatches } from "./common.mjs";
 import { INSTALL_RECORD } from "../plugin.mjs";
 
-const SESSION_START_FILES = ["hooks/session-start.sh", "hooks/session-start-context.md", "skills/setup-pstack/scripts/read-sheet.sh"];
 const copyPath = (home) => join(real(home.dir), "t3-pstack");
 const hooksPath = (home) => join(home.dir, "hooks", "t3-pstack.json");
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
@@ -120,11 +119,8 @@ function extraFiles(path, record) {
   return [...files(path)].filter((file) => file !== INSTALL_RECORD && !listed.has(file));
 }
 
-const stale = (path, record, { version, skills, pluginRoot }) =>
-  record.version !== version ||
-  !record.files.every((file) => existsSync(join(path, file))) ||
-  ![...skills.keys()].every((name) => existsSync(join(path, "skills", name, "SKILL.md"))) ||
-  !SESSION_START_FILES.every((file) => readFileSync(join(path, file)).equals(readFileSync(join(pluginRoot, file))));
+const stale = (path, record, { version, pluginRoot, digest }) =>
+  record.version !== version || !treeMatches(path, digest ?? treeDigest(pluginRoot), { skip: [INSTALL_RECORD] });
 
 function copyState(path, context) {
   if (!lstatSync(path, { throwIfNoEntry: false })) return { kind: "missing" };

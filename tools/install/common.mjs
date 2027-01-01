@@ -334,23 +334,31 @@ export const updated = (from, to, version) => (from === to ? `the marketplace ha
 // A doctor check. `warn` marks one that never fails the run.
 export const check = (name, ok, detail, fix, warn = false) => ({ name, ok, detail, ...(ok ? {} : { fix }), ...(warn && { warn }) });
 
-export function treeDigest(root) {
+function hashTree(root, { skip = [], throwOnSymlink = true } = {}) {
   root = realpathSync(root);
   const hash = createHash("sha256");
   function visit(path) {
+    const file = path.slice(root.length).replaceAll("\\", "/");
+    if (skip.includes(file.slice(1))) return true;
     const stat = lstatSync(path);
     if (stat.isDirectory()) {
-      for (const name of readdirSync(path).sort()) visit(join(path, name));
-    } else if (stat.isFile()) {
-      hash.update(path.slice(root.length).replaceAll("\\", "/") + "\0" + stat.size + "\0");
-      hash.update(readFileSync(path));
-    } else {
-      const error = new Error(`unverified link or special file at ${path}`);
-      error.fix = `review and move ${path} aside, then rerun update`;
-      error.symlink = stat.isSymbolicLink();
-      throw error;
+      return readdirSync(path).sort().every((name) => visit(join(path, name)));
     }
+    if (stat.isFile()) {
+      hash.update(file + "\0" + stat.size + "\0");
+      hash.update(readFileSync(path));
+      return true;
+    }
+    if (!throwOnSymlink && stat.isSymbolicLink()) return false;
+    const error = new Error(`unverified link or special file at ${path}`);
+    error.fix = `review and move ${path} aside, then rerun update`;
+    error.symlink = stat.isSymbolicLink();
+    throw error;
   }
-  visit(root);
-  return hash.digest("hex");
+  return visit(root) ? hash.digest("hex") : null;
 }
+
+export const treeDigest = (root, options) => hashTree(root, options);
+
+export const treeMatches = (path, expected, options) =>
+  hashTree(path, { ...options, throwOnSymlink: false }) === expected;
